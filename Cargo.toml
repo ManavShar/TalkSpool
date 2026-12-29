@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "src-tauri"]
+# `cargo test` covers the portable crate on any OS; the app itself is Windows-only.
+default-members = ["crates/core"]
+
+[profile.release]
+lto = "thin"
+strip = true

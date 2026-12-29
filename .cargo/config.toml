@@ -1,0 +1,4 @@
+# The prebuilt sherpa-onnx / ONNX Runtime static libraries use the static MSVC runtime (/MT),
+# so Rust has to use it too. It also means users need no Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

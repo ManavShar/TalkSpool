@@ -1,0 +1,24 @@
+[package]
+name = "talkspool-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[features]
+default = ["static-engine"]
+# One self-contained exe. Used for normal (MSVC) builds.
+static-engine = ["sherpa-onnx/static"]
+# Engine as DLLs next to the exe. Needed when cross-compiling with MinGW.
+shared-engine = ["sherpa-onnx/shared"]
+
+[dependencies]
+anyhow = "1"
+bzip2 = "0.6"
+native-tls = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sherpa-onnx = { version = "=2.0.4", default-features = false }
+strsim = "0.11"
+tar = "0.4"
+ureq = { version = "2.12", default-features = false, features = ["native-tls"] }

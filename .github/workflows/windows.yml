@@ -1,0 +1,65 @@
+name: Windows
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: cargo test --locked
+      - run: npx tauri build -- --locked
+
+      # Downloads the model the way the app does, then transcribes the samples that come with it.
+      - name: Check speech engine
+        shell: bash
+        run: cargo run --release --locked -p talkspool-core --example transcribe -- models en.wav de.wav | tee result.txt && grep -q "what you can do for your country" result.txt
+
+      - name: Check installer
+        shell: pwsh
+        run: |
+          $setup = Get-Item target/release/bundle/nsis/*-setup.exe
+          Start-Process $setup /S -Wait
+          $app = Start-Process "$env:LOCALAPPDATA/TalkSpool/talkspool.exe" -PassThru
+          Start-Sleep 15
+          $app.Refresh()
+          if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
+          if ($app.MainWindowTitle -ne "TalkSpool") { throw "The window did not open" }
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  # Runs for a tag such as v0.2.0, whether pushed or made by publishing a release on GitHub.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+      - name: Publish installer
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "TalkSpool $GITHUB_REF_NAME" --prerelease --generate-notes
+          fi
+          gh release upload "$GITHUB_REF_NAME" ./*-setup.exe --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
