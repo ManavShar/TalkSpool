@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -18,12 +18,36 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: cargo test --locked
+      # Includes pasting into a real text box and noticing a correction there.
+      - run: cargo test --locked -p talkspool
       - run: npx tauri build -- --locked
 
       # Downloads the model the way the app does, then transcribes the samples that come with it.
       - name: Check speech engine
         shell: bash
         run: cargo run --release --locked -p talkspool-core --example transcribe -- models en.wav de.wav | tee result.txt && grep -q "what you can do for your country" result.txt
+
+      # Speaks a short meeting with the Windows voices, then transcribes and summarises it.
+      - name: Check meeting notes
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          function Speak($file, $parts) {
+            $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+            $voice.SetOutputToWaveFile("$PWD/$file")
+            foreach ($part in $parts) {
+              $prompt = New-Object System.Speech.Synthesis.PromptBuilder
+              if ($part -is [int]) { $prompt.AppendBreak([TimeSpan]::FromSeconds($part)) } else { $prompt.AppendText($part) }
+              $voice.Speak($prompt)
+            }
+            $voice.Dispose()
+          }
+          Speak you.wav "Good morning. Let us decide when we launch the new website.", 14, "Good. Then we agree to launch on Thursday. I will write the announcement.", 14
+          Speak others.wav 6, "The website is ready, but the demo video needs two more days.", 14, "Yes, Thursday is fine. I will send you the demo video on Wednesday."
+          cargo run --release --locked -p talkspool-core --example meeting -- models you.wav others.wav --install | Tee-Object notes.txt
+          if ($LASTEXITCODE) { throw "The meeting example failed" }
+          $notes = (Get-Content notes.txt -Raw) -split "summarised in"
+          if ($notes.Count -ne 2 -or $notes[1] -notmatch "Thursday") { throw "The summary is missing the launch day" }
 
       - name: Check installer
         shell: pwsh

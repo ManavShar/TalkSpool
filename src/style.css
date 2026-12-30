@@ -45,7 +45,7 @@ small { display: block; font-size: 13px; color: var(--ink-soft); }
 .reel circle { fill: var(--silver-light); }
 .reel rect { fill: #2c3340; }
 .shell-edge { fill: none; stroke: #4a5363; stroke-width: 2; }
-.recording .reel { animation: turn 2.4s linear infinite; }
+.recording .reel, .in-meeting .reel { animation: turn 2.4s linear infinite; }
 .transcribing .reel { animation: turn 0.7s linear infinite reverse; }
 @keyframes turn { to { transform: rotate(360deg); } }
 
@@ -101,7 +101,7 @@ nav button[aria-current] { color: var(--ink); border-color: var(--orange); }
 
 form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; margin: 16px 0 10px; }
 form label { font-size: 13px; font-weight: 500; }
-input:not([type]) { display: block; width: 100%; height: 38px; margin-top: 4px; padding: 0 10px; font-size: 15px; font-weight: 400; background: #fff; border: 1px solid #9aa3b0; border-radius: 6px; }
+form input { display: block; width: 100%; height: 38px; margin-top: 4px; padding: 0 10px; font-size: 15px; font-weight: 400; background: #fff; border: 1px solid #9aa3b0; border-radius: 6px; }
 input::placeholder { color: #6f7988; }
 .primary { height: 38px; padding: 0 16px; border: 0; border-radius: 6px; background: var(--blue); color: #fff; font-weight: 500; }
 
@@ -113,6 +113,40 @@ input::placeholder { color: #6f7988; }
 .setup { max-width: 44ch; margin-top: 18vh; display: grid; gap: 14px; justify-items: start; }
 .setup h1 { font: 600 28px/1.15 "Barlow Semi Condensed", sans-serif; }
 progress { width: 100%; height: 12px; accent-color: var(--blue); }
+
+/* Meetings */
+h2 { font: 600 19px/1.3 "Barlow Semi Condensed", sans-serif; margin: 24px 0 6px; }
+h3 { font-size: 15px; font-weight: 600; margin: 14px 0 2px; }
+.on-air { margin-top: 18px; padding: 8px; border: 1px solid var(--silver); border-radius: 6px; background: none; color: #fff; font-weight: 500; }
+.on-air::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--orange); }
+.lead { display: flex; gap: 24px; align-items: end; justify-content: space-between; margin-bottom: 14px; }
+.lead .primary, .offer .primary { flex-shrink: 0; }
+.primary:disabled { background: #8a94a3; }
+.offer { display: flex; gap: 20px; align-items: center; justify-content: space-between; margin: 16px 0 6px; padding: 14px 16px; border-radius: 8px; background: var(--silver-light); }
+.offer progress { max-width: 45%; }
+.open { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.open .said { font-weight: 500; }
+.open:hover .said { text-decoration: underline; }
+.meeting { padding-top: 16px; }
+input.title { display: block; width: 100%; margin: 6px 0 2px -7px; padding: 2px 6px; border: 1px solid transparent; border-radius: 6px; background: none; font: 600 26px/1.25 "Barlow Semi Condensed", sans-serif; }
+input.title:hover { border-color: var(--silver); }
+.meeting > .actions, .stop { margin-top: 12px; }
+.stop { background: var(--orange); color: #1d0d04; font-weight: 600; }
+.working { margin-top: 12px; color: var(--ink-soft); }
+.notes { user-select: text; max-width: 66ch; }
+.notes ul { padding-left: 20px; }
+.notes small { margin-top: 14px; }
+.transcript { list-style: none; margin: 0; padding: 0; user-select: text; }
+.transcript li { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 5px 0; }
+.transcript p { max-width: 62ch; overflow-wrap: anywhere; }
+.who { font-weight: 500; }
+.you .who { color: var(--orange-deep); }
+.others .who { color: var(--blue); }
+.who time { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+.tag { margin-left: 10px; padding: 1px 7px; border-radius: 4px; background: var(--silver-light); color: var(--ink-soft); font-size: 13px; }
+form.correct { display: block; margin: 0; }
+textarea { width: min(62ch, 100%); min-width: 340px; padding: 8px 10px; font: inherit; color: inherit; background: #fff; border: 1px solid #9aa3b0; border-radius: 6px; resize: vertical; }
 
 /* Recording pill */
 .hud { background: transparent; overflow: hidden; }

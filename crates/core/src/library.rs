@@ -1,11 +1,15 @@
 //! What the app remembers between runs: past dictations, the dictionary and settings.
 
-use crate::text::{Correction, Term};
+use crate::{
+    learn::{corrections_needed, starts_sentence, Edit},
+    text::{letters, Correction, Term},
+};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
 const MAX_HISTORY: usize = 500;
+const MAX_PENDING: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -18,6 +22,14 @@ pub struct Entry {
     pub transcribe_ms: u64,
 }
 
+/// A correction seen too few times to be applied yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pending {
+    pub heard: String,
+    pub word: String,
+    pub count: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Library {
@@ -25,6 +37,9 @@ pub struct Library {
     pub history: Vec<Entry>,
     pub dictionary: Vec<Term>,
     pub remove_fillers: bool,
+    /// Learn from corrections made after pasting.
+    pub learn_words: bool,
+    pub pending: Vec<Pending>,
 }
 
 impl Default for Library {
@@ -33,6 +48,8 @@ impl Default for Library {
             history: vec![],
             dictionary: vec![],
             remove_fillers: true,
+            learn_words: true,
+            pending: vec![],
         }
     }
 }
@@ -80,8 +97,80 @@ impl Library {
             .collect();
         self.dictionary
             .retain(|t| t.word.to_lowercase() != word.to_lowercase());
-        self.dictionary.push(Term { word, heard_as });
+        self.dictionary.push(Term {
+            word,
+            heard_as,
+            learned: false,
+        });
+        self.sort_dictionary();
+    }
+
+    fn sort_dictionary(&mut self) {
         self.dictionary.sort_by_key(|t| t.word.to_lowercase());
+    }
+
+    /// Takes in corrections the user made to `text`. Returns the words that were learned.
+    pub fn learn(&mut self, edits: &[Edit], text: &str) -> Vec<String> {
+        let mut learned = Vec::new();
+        for edit in edits {
+            if self.unlearn(edit) {
+                continue;
+            }
+            let Some(needed) = corrections_needed(edit, starts_sentence(text, &edit.word)) else {
+                continue;
+            };
+            let same =
+                |p: &Pending| p.word == edit.word && letters(&p.heard) == letters(&edit.heard);
+            let seen = 1 + self.pending.iter().find(|p| same(p)).map_or(0, |p| p.count);
+            self.pending.retain(|p| !same(p));
+            if seen >= needed {
+                self.add_learned(edit);
+                learned.push(edit.word.clone());
+            } else {
+                self.pending.push(Pending {
+                    heard: edit.heard.clone(),
+                    word: edit.word.clone(),
+                    count: seen,
+                });
+                let excess = self.pending.len().saturating_sub(MAX_PENDING);
+                self.pending.drain(..excess);
+            }
+        }
+        learned
+    }
+
+    fn add_learned(&mut self, edit: &Edit) {
+        let heard = letters(&edit.heard);
+        let known = self.dictionary.iter().position(|t| t.word == edit.word);
+        let at = known.unwrap_or_else(|| {
+            self.dictionary.push(Term {
+                word: edit.word.clone(),
+                heard_as: vec![],
+                learned: true,
+            });
+            self.dictionary.len() - 1
+        });
+        let term = &mut self.dictionary[at];
+        if heard != letters(&term.word) && term.heard_as.iter().all(|h| letters(h) != heard) {
+            term.heard_as.push(edit.heard.clone());
+        }
+        self.sort_dictionary();
+    }
+
+    /// If the user changed a learned word back, forget what caused the replacement.
+    fn unlearn(&mut self, edit: &Edit) -> bool {
+        let restored = letters(&edit.word);
+        let Some(at) = self.dictionary.iter().position(|t| {
+            t.learned && t.word == edit.heard && t.heard_as.iter().any(|h| letters(h) == restored)
+        }) else {
+            return false;
+        };
+        let term = &mut self.dictionary[at];
+        term.heard_as.retain(|h| letters(h) != restored);
+        if term.heard_as.is_empty() {
+            self.dictionary.remove(at);
+        }
+        true
     }
 }
 
@@ -138,8 +227,52 @@ mod tests {
             library.dictionary,
             [Term {
                 word: "GitHub".into(),
-                heard_as: vec!["get hub".into()]
+                heard_as: vec!["get hub".into()],
+                learned: false
             }]
         );
+    }
+
+    fn edit(heard: &str, word: &str) -> Vec<Edit> {
+        vec![Edit {
+            heard: heard.into(),
+            word: word.into(),
+        }]
+    }
+
+    #[test]
+    fn learns_then_applies() {
+        let mut library = Library::default();
+        let learned = library.learn(&edit("cooper netties", "Kubernetes"), "Use Kubernetes here");
+        assert_eq!(learned, ["Kubernetes"]);
+        let fixed = crate::text::polish("I like cooper netties", &library.dictionary, false);
+        assert_eq!(fixed.unwrap().text, "I like Kubernetes");
+    }
+
+    #[test]
+    fn everyday_words_take_three_corrections_and_can_be_undone() {
+        let mut library = Library::default();
+        for _ in 0..2 {
+            assert!(library
+                .learn(&edit("cloud", "Claudio"), "Ask Claudio now")
+                .is_empty());
+        }
+        assert!(library.dictionary.is_empty());
+        assert_eq!(
+            library.learn(&edit("cloud", "Claudio"), "Ask Claudio now"),
+            ["Claudio"]
+        );
+        assert!(library.pending.is_empty());
+
+        library.learn(&edit("Claudio", "cloud"), "It's in the cloud");
+        assert!(library.dictionary.is_empty());
+    }
+
+    #[test]
+    fn never_removes_words_the_user_added() {
+        let mut library = Library::default();
+        library.save_term("Claude", &["cloud".into()]);
+        library.learn(&edit("Claude", "cloud"), "It's in the cloud");
+        assert_eq!(library.dictionary.len(), 1);
     }
 }

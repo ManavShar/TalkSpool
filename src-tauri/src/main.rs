@@ -7,15 +7,19 @@ compile_error!("TalkSpool is Windows-only. Use `cargo test` for the portable cor
 mod dictation;
 mod hotkey;
 mod hud;
+mod meetings;
 mod paste;
 mod recorder;
 mod status;
 mod store;
+mod watch;
 
 use dictation::Dictation;
+use meetings::{Meetings, Overview};
 use status::{Phase, Snapshot, Status};
 use store::Store;
 use talkspool_core::library::Library;
+use talkspool_core::{learn, meeting::Meeting};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -73,6 +77,72 @@ fn set_remove_fillers(store: State<Store>, on: bool) -> Result<(), String> {
     edit(&store, |l| l.remove_fillers = on)
 }
 
+#[tauri::command]
+fn set_learn_words(store: State<Store>, on: bool) -> Result<(), String> {
+    edit(&store, |l| l.learn_words = on)
+}
+
+/// Corrects a past dictation, and learns from the correction.
+#[tauri::command]
+fn edit_entry(store: State<Store>, id: u64, text: String) -> Result<Vec<String>, String> {
+    let mut learned = vec![];
+    edit(&store, |l| {
+        let Some(entry) = l.history.iter_mut().find(|e| e.id == id) else {
+            return;
+        };
+        let before = std::mem::replace(&mut entry.text, text.trim().to_owned());
+        if l.learn_words {
+            let edits = learn::edits(&before, &text, &before).unwrap_or_default();
+            learned = l.learn(&edits, &text);
+        }
+    })?;
+    Ok(learned)
+}
+
+fn text<T>(result: anyhow::Result<T>) -> Result<T, String> {
+    result.map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+fn get_meetings(meetings: State<Meetings>) -> Overview {
+    meetings.overview()
+}
+
+#[tauri::command]
+fn get_meeting(meetings: State<Meetings>, id: u64) -> Result<Meeting, String> {
+    text(meetings.get(id))
+}
+
+#[tauri::command]
+fn start_meeting(meetings: State<Meetings>) -> Result<(), String> {
+    text(meetings.start())
+}
+
+#[tauri::command]
+fn stop_meeting(meetings: State<Meetings>) {
+    meetings.stop();
+}
+
+#[tauri::command]
+fn rename_meeting(meetings: State<Meetings>, id: u64, title: String) -> Result<(), String> {
+    text(meetings.rename(id, title))
+}
+
+#[tauri::command]
+fn delete_meeting(meetings: State<Meetings>, id: u64) -> Result<(), String> {
+    text(meetings.delete(id))
+}
+
+#[tauri::command]
+fn summarize_meeting(meetings: State<Meetings>, id: u64) {
+    meetings.summarize(id);
+}
+
+#[tauri::command]
+fn install_summary_model(meetings: State<Meetings>) {
+    meetings.install_model();
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -96,7 +166,17 @@ fn main() {
             clear_history,
             save_term,
             delete_term,
-            set_remove_fillers
+            set_remove_fillers,
+            set_learn_words,
+            edit_entry,
+            get_meetings,
+            get_meeting,
+            start_meeting,
+            stop_meeting,
+            rename_meeting,
+            delete_meeting,
+            summarize_meeting,
+            install_summary_model
         ])
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
@@ -125,8 +205,13 @@ fn main() {
 
             hud::init(app)?;
             let handle = app.handle().clone();
-            let library = app.path().app_local_data_dir()?.join("library.json");
-            app.manage(Store::open(handle.clone(), library));
+            let data = app.path().app_local_data_dir()?;
+            app.manage(Store::open(handle.clone(), data.join("library.json")));
+            app.manage(Meetings::new(
+                handle.clone(),
+                data.join("meetings"),
+                data.join("models"),
+            ));
             app.manage(Status::new(handle.clone(), Phase::Loading));
             app.manage(dictation::start(handle.clone()));
             dictation::prepare_engine(handle, false);

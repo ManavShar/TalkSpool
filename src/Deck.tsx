@@ -15,12 +15,14 @@ const LABELS: Record<Status["phase"], string> = {
 };
 
 /** The recorder itself: cassette, level meter and the talk button. */
-export function Deck({ status }: { status: Status }) {
+export function Deck({ status, meeting, onMeeting }: { status: Status; meeting: number | null; onMeeting: () => void }) {
   const { phase } = status;
   const recording = phase === "recording";
   const [level, setLevel] = useState(0);
+  const [meetingLevel, setMeetingLevel] = useState(0);
   const [seconds, setSeconds] = useState(0);
   useEvent<number>("level", setLevel);
+  useEvent<number>("meeting-level", (level) => setMeetingLevel(level));
 
   useEffect(() => {
     if (!recording) return setLevel(0);
@@ -30,8 +32,9 @@ export function Deck({ status }: { status: Status }) {
     return () => clearInterval(timer);
   }, [recording]);
 
+  const shownLevel = recording ? level : meeting ? meetingLevel : 0;
   return (
-    <aside className={`deck ${phase}`}>
+    <aside className={`deck ${phase} ${meeting ? "in-meeting" : ""}`}>
       <div className="brand">TalkSpool</div>
 
       <div className="window" aria-hidden="true">
@@ -59,7 +62,7 @@ export function Deck({ status }: { status: Status }) {
       </div>
       <div className="meter" aria-hidden="true">
         {Array.from({ length: SEGMENTS }, (_, i) => (
-          <i key={i} className={level * SEGMENTS > i ? "on" : ""} />
+          <i key={i} className={shownLevel * SEGMENTS > i ? "on" : ""} />
         ))}
       </div>
 
@@ -71,6 +74,7 @@ export function Deck({ status }: { status: Status }) {
       >
         {recording ? "Stop" : "Record"}
       </button>
+      {meeting && <button className="on-air" onClick={onMeeting}>Recording a meeting</button>}
       <p className="hint">
         In any app, hold <kbd>Ctrl</kbd> <kbd>Win</kbd> and talk. Let go to paste.
       </p>

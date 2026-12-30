@@ -1,10 +1,13 @@
 //! Ties it together: hotkey or button -> recorder thread -> transcriber thread -> paste.
 
 use crate::{
-    hotkey, hud, paste,
-    recorder::Recording,
+    hotkey, hud,
+    meetings::{Meetings, Piece},
+    paste,
+    recorder::{Input, Recording},
     status::{Phase, Status},
     store::Store,
+    watch,
 };
 use anyhow::Result;
 use std::{
@@ -20,7 +23,9 @@ use talkspool_core::{
     chord::ChordEvent,
     clip::Clip,
     engine::{Parakeet, SpeechEngine},
+    learn::Edit,
     library::Entry,
+    meeting::Line,
     model, text,
 };
 use tauri::{AppHandle, Emitter, Manager};
@@ -47,6 +52,8 @@ enum Source {
 enum Job {
     UseEngine(Box<dyn SpeechEngine>),
     Transcribe(Clip, Source),
+    Meeting(Piece),
+    MeetingEnded,
 }
 
 pub struct Dictation {
@@ -56,6 +63,15 @@ pub struct Dictation {
 }
 
 impl Dictation {
+    pub fn transcribe_piece(&self, piece: Piece) {
+        let _ = self.jobs.lock().unwrap().send(Job::Meeting(piece));
+    }
+
+    /// Reports back to `Meetings` once everything sent so far is transcribed.
+    pub fn finish_meeting(&self) {
+        let _ = self.jobs.lock().unwrap().send(Job::MeetingEnded);
+    }
+
     pub fn press_button(&self) {
         let _ = self.commands.lock().unwrap().send(Command::Button);
     }
@@ -202,7 +218,7 @@ impl Recorder {
             return;
         }
         // Open the microphone before anything else, so the first word isn't lost.
-        match Recording::start() {
+        match Recording::start(Input::Microphone) {
             Ok(recording) => {
                 self.active = Some(Active {
                     recording,
@@ -245,6 +261,16 @@ fn transcribe_loop(app: &AppHandle, jobs: Receiver<Job>) {
                 continue;
             }
             Job::Transcribe(clip, source) => (clip, source),
+            Job::Meeting(piece) => {
+                if let Some(engine) = &engine {
+                    transcribe_piece(app, engine.as_ref(), piece);
+                }
+                continue;
+            }
+            Job::MeetingEnded => {
+                app.state::<Meetings>().finished();
+                continue;
+            }
         };
         let Some(engine) = &engine else { continue };
         let result = transcribe(app, engine.as_ref(), &clip, source);
@@ -305,6 +331,45 @@ fn transcribe(
     });
     if source == Source::Hotkey {
         paste::paste(&to_paste)?;
+        if store.read(|l| l.learn_words) {
+            let app = app.clone();
+            watch::start(to_paste.clone(), move |edits| {
+                learn(&app, &edits, &to_paste)
+            });
+        }
     }
     saved
+}
+
+/// Adds words the user corrected to the dictionary, and says so.
+fn learn(app: &AppHandle, edits: &[Edit], text: &str) {
+    let mut learned = Vec::new();
+    let _ = app
+        .state::<Store>()
+        .update(|l| learned = l.learn(edits, text));
+    if !learned.is_empty() {
+        hud::notify(app, &format!("Learned {}", learned.join(", ")));
+    }
+}
+
+fn transcribe_piece(app: &AppHandle, engine: &dyn SpeechEngine, piece: Piece) {
+    let meetings = app.state::<Meetings>();
+    if !piece.clip.is_worth_transcribing() {
+        return;
+    }
+    let raw = match engine.transcribe(&piece.clip) {
+        Ok(raw) => raw,
+        Err(error) => return meetings.transcription_failed(error),
+    };
+    let polished = app
+        .state::<Store>()
+        .read(|l| text::polish(&raw, &l.dictionary, l.remove_fillers));
+    if let Some(polished) = polished {
+        meetings.add_line(Line {
+            speaker: piece.speaker,
+            start_ms: piece.start_ms,
+            end_ms: piece.end_ms,
+            text: polished.text,
+        });
+    }
 }

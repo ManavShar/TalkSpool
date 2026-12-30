@@ -2,12 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 
-// These mirror the Rust types in status.rs, library.rs and text.rs.
+// These mirror the Rust types in status.rs, library.rs, text.rs, meeting.rs and meetings.rs.
 export type Status = { error: string | null } & (
   | { phase: "downloading"; percent: number }
   | { phase: "needs_model" | "loading" | "failed" | "ready" | "recording" | "transcribing" }
 );
-export type Term = { word: string; heard_as: string[] };
+export type Term = { word: string; heard_as: string[]; learned: boolean };
 export type Entry = {
   id: number;
   at: number;
@@ -16,7 +16,25 @@ export type Entry = {
   audio_ms: number;
   transcribe_ms: number;
 };
-export type Library = { history: Entry[]; dictionary: Term[]; remove_fillers: boolean };
+export type Library = { history: Entry[]; dictionary: Term[]; remove_fillers: boolean; learn_words: boolean };
+export type MeetingsOverview = {
+  recording: number | null;
+  finishing: number | null;
+  summarizing: number | null;
+  model: { state: "missing" | "ready" } | { state: "downloading"; percent: number };
+  error: string | null;
+  meetings: { id: number; title: string; duration_ms: number; has_notes: boolean }[];
+};
+export type Meeting = {
+  id: number;
+  title: string;
+  duration_ms: number;
+  lines: { speaker: "you" | "others"; start_ms: number; end_ms: number; text: string }[];
+  notes: { summary: string; key_points: string[]; decisions: string[]; action_items: string[] } | null;
+};
+
+/** Sends a command to the Rust side, showing any error in the window. */
+export type Run = (command: string, args?: Record<string, unknown>) => void;
 
 export function useEvent<T>(name: string, handler: (payload: T) => void) {
   useEffect(() => {

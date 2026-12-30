@@ -4,6 +4,10 @@
 pub mod chord;
 pub mod clip;
 pub mod engine;
+mod fetch;
+pub mod learn;
 pub mod library;
+pub mod meeting;
 pub mod model;
+pub mod notes;
 pub mod text;

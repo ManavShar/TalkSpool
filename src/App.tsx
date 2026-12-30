@@ -1,27 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useState } from "react";
-import { type Entry, type Library, type Status, type Term, useLive } from "./api";
+import { type Entry, type Library, type MeetingsOverview, type Run, type Status, type Term, useLive } from "./api";
 import { Deck } from "./Deck";
+import { Meetings } from "./Meetings";
 
-const TABS = ["History", "Dictionary", "Settings"] as const;
+const TABS = ["History", "Meetings", "Dictionary", "Settings"] as const;
 
 export function App() {
   const status = useLive<Status>("status", "get_status");
   const library = useLive<Library>("library", "get_library");
+  const meetings = useLive<MeetingsOverview>("meetings", "get_meetings");
   const [tab, setTab] = useState<(typeof TABS)[number]>("History");
   const [problem, setProblem] = useState<string>();
-  if (!status || !library) return null;
+  if (!status || !library || !meetings) return null;
 
   const run = (command: string, args?: Record<string, unknown>) => {
     setProblem(undefined);
     invoke(command, args).catch((error) => setProblem(String(error)));
   };
-  const error = problem ?? status.error;
+  const error = problem ?? status.error ?? meetings.error;
   const settingUp = ["needs_model", "downloading", "failed"].includes(status.phase);
 
   return (
     <>
-      <Deck status={status} />
+      <Deck status={status} meeting={meetings.recording} onMeeting={() => setTab("Meetings")} />
       <main>
         {error && <p className="error" role="alert">{error}</p>}
         {settingUp ? <Setup status={status} /> : (
@@ -34,6 +36,7 @@ export function App() {
               ))}
             </nav>
             {tab === "History" && <History entries={library.history} run={run} />}
+            {tab === "Meetings" && <Meetings overview={meetings} ready={status.phase !== "loading"} run={run} />}
             {tab === "Dictionary" && <Dictionary terms={library.dictionary} run={run} />}
             {tab === "Settings" && <Settings library={library} run={run} />}
           </>
@@ -42,8 +45,6 @@ export function App() {
     </>
   );
 }
-
-type Run = (command: string, args?: Record<string, unknown>) => void;
 
 function Setup({ status }: { status: Status }) {
   if (status.phase === "downloading") {
@@ -72,6 +73,7 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 function History({ entries, run }: { entries: Entry[]; run: Run }) {
   const [copied, setCopied] = useState<number>();
+  const [draft, setDraft] = useState<{ id: number; text: string }>();
   if (!entries.length) {
     return <p className="empty">Nothing recorded yet. Press Record, or hold Ctrl and Win in any app and start talking.</p>;
   }
@@ -85,7 +87,15 @@ function History({ entries, run }: { entries: Entry[]; run: Run }) {
       {entries.map((entry) => (
         <li key={entry.id}>
           <div>
-            <p className="said">{entry.text}</p>
+            {draft?.id === entry.id ? (
+              <form className="correct" onSubmit={(e) => { e.preventDefault(); run("edit_entry", draft); setDraft(undefined); }}>
+                <textarea aria-label="Corrected text" autoFocus rows={3} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
+                <div className="actions">
+                  <button>Save</button>
+                  <button type="button" onClick={() => setDraft(undefined)}>Cancel</button>
+                </div>
+              </form>
+            ) : <p className="said">{entry.text}</p>}
             {entry.corrections.map((c, i) => (
               <p className="fixed" key={i}>Corrected “{c.heard}” to {c.used}</p>
             ))}
@@ -96,6 +106,7 @@ function History({ entries, run }: { entries: Entry[]; run: Run }) {
           </div>
           <div className="actions">
             <button onClick={() => copy(entry)}>{copied === entry.id ? "Copied" : "Copy"}</button>
+            <button onClick={() => setDraft({ id: entry.id, text: entry.text })}>Correct</button>
             <button onClick={() => run("delete_entry", { id: entry.id })}>Delete</button>
           </div>
         </li>
@@ -115,7 +126,7 @@ function Dictionary({ terms, run }: { terms: Term[]; run: Run }) {
   };
   return (
     <>
-      <p className="intro">Add names and terms the recorder gets wrong. Close mishearings of longer phrases are fixed automatically; for short words, list what it writes instead.</p>
+      <p className="intro">When you fix a misheard name or term right after dictating, it's added here. You can also add words yourself, with what the recorder writes instead.</p>
       <form onSubmit={save}>
         <label>Spell it like this<input value={word} onChange={(e) => setWord(e.target.value)} placeholder="Claude Code" required /></label>
         <label>It hears (optional)<input value={heard} onChange={(e) => setHeard(e.target.value)} placeholder="claw code, clod code" /></label>
@@ -126,7 +137,7 @@ function Dictionary({ terms, run }: { terms: Term[]; run: Run }) {
           {terms.map((term) => (
             <li key={term.word}>
               <div>
-                <p className="said">{term.word}</p>
+                <p className="said">{term.word}{term.learned && <span className="tag">Learned</span>}</p>
                 {term.heard_as.length > 0 && <p className="meta">Also fixes {term.heard_as.join(", ")}</p>}
               </div>
               <div className="actions">
@@ -155,6 +166,17 @@ function Settings({ library, run }: { library: Library; run: Run }) {
         <span>
           Remove “um” and “uh”
           <small>Turn this off if you dictate in German or Portuguese, where “um” is a real word.</small>
+        </span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={library.learn_words}
+          onChange={(e) => run("set_learn_words", { on: e.target.checked })}
+        />
+        <span>
+          Learn from my corrections
+          <small>For a few minutes after pasting, TalkSpool checks that text field for words you fix. It never reads password fields, and nothing leaves this PC. Some apps don't allow it; there, use Correct in History.</small>
         </span>
       </label>
       <div>

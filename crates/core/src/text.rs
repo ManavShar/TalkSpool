@@ -9,6 +9,9 @@ pub struct Term {
     /// What the speech model tends to write instead.
     #[serde(default)]
     pub heard_as: Vec<String>,
+    /// Picked up from the user's corrections rather than typed in.
+    #[serde(default)]
+    pub learned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,7 +74,7 @@ fn without_fillers(words: Vec<String>) -> Vec<String> {
 }
 
 /// Splits `"code's,` into its leading punctuation, the word, and what follows it.
-fn split(word: &str) -> (&str, &str, &str) {
+pub(crate) fn split(word: &str) -> (&str, &str, &str) {
     let rest = word.trim_start_matches(|c: char| !c.is_alphanumeric());
     let lead = &word[..word.len() - rest.len()];
     let mut core = rest.trim_end_matches(|c: char| !c.is_alphanumeric());
@@ -172,7 +175,7 @@ fn phrase(words: &[String]) -> Option<String> {
     Some(out)
 }
 
-fn letters(s: &str) -> String {
+pub(crate) fn letters(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -196,6 +199,14 @@ fn sounds_like(heard: &str, target: &str, target_words: usize) -> Option<f64> {
     }
     let similarity = strsim::normalized_levenshtein(heard, target);
     (similarity >= 0.65 && a == b || phrase && similarity >= 0.8).then_some(similarity)
+}
+
+/// How alike two words sound, from 0 to 1, going by letters or by consonants.
+pub(crate) fn resemblance(a: &str, b: &str) -> f64 {
+    strsim::normalized_levenshtein(a, b).max(strsim::normalized_levenshtein(
+        &consonants(a),
+        &consonants(b),
+    ))
 }
 
 /// A rough sketch of how something sounds: its consonants, with similar ones merged. A vowel at
@@ -225,6 +236,7 @@ mod tests {
         Term {
             word: word.into(),
             heard_as: heard_as.iter().map(|s| s.to_string()).collect(),
+            learned: false,
         }
     }
 
