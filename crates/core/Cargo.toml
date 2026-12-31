@@ -22,5 +22,5 @@ sherpa-onnx = { version = "=2.0.4", default-features = false }
 similar = "2"
 strsim = "0.11"
 tar = "0.4"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 ureq = { version = "2.12", default-features = false, features = ["json", "native-tls"] }
