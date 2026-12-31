@@ -15,6 +15,7 @@ mod store;
 mod watch;
 
 use dictation::Dictation;
+use hud::{Hud, View};
 use meetings::{Meetings, Overview};
 use status::{Phase, Snapshot, Status};
 use store::Store;
@@ -40,6 +41,37 @@ fn install_model(app: AppHandle) {
 #[tauri::command]
 fn press_record(dictation: State<Dictation>) {
     dictation.press_button();
+}
+
+#[tauri::command]
+fn get_hud(hud: State<Hud>) -> View {
+    hud.view()
+}
+
+/// The mouse has reached the floating bar.
+#[tauri::command]
+fn hover_bar(hud: State<Hud>) {
+    hud.remember_target();
+}
+
+/// Starts or finishes a hands-free dictation.
+#[tauri::command]
+fn press_bar(app: AppHandle, hud: State<Hud>, dictation: State<Dictation>) {
+    hud.restore_target(&app);
+    dictation.press_bar();
+}
+
+#[tauri::command]
+fn cancel_dictation(app: AppHandle, hud: State<Hud>, dictation: State<Dictation>) {
+    hud.restore_target(&app);
+    dictation.cancel();
+}
+
+#[tauri::command]
+fn set_show_bar(store: State<Store>, hud: State<Hud>, on: bool) -> Result<(), String> {
+    let result = edit(&store, |l| l.show_bar = on);
+    hud.refresh();
+    result
 }
 
 #[tauri::command]
@@ -161,6 +193,11 @@ fn main() {
             get_status,
             install_model,
             press_record,
+            get_hud,
+            hover_bar,
+            press_bar,
+            cancel_dictation,
+            set_show_bar,
             get_library,
             delete_entry,
             clear_history,
@@ -203,7 +240,6 @@ fn main() {
                 })
                 .build(app)?;
 
-            hud::init(app)?;
             let handle = app.handle().clone();
             let data = app.path().app_local_data_dir()?;
             app.manage(Store::open(handle.clone(), data.join("library.json")));
@@ -213,6 +249,7 @@ fn main() {
                 data.join("models"),
             ));
             app.manage(Status::new(handle.clone(), Phase::Loading));
+            app.manage(Hud::start(handle.clone()));
             app.manage(dictation::start(handle.clone()));
             dictation::prepare_engine(handle, false);
             Ok(())

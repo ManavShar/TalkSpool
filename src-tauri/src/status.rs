@@ -2,7 +2,9 @@
 
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::hud::Hud;
 
 #[derive(Clone, Serialize, PartialEq)]
 #[serde(tag = "phase", rename_all = "snake_case")]
@@ -15,7 +17,10 @@ pub enum Phase {
     /// The engine could not be downloaded or loaded; dictation is unavailable.
     Failed,
     Ready,
-    Recording,
+    /// `hands_free` means it was started by a click rather than by holding the hotkey.
+    Recording {
+        hands_free: bool,
+    },
     Transcribing,
 }
 
@@ -48,9 +53,12 @@ impl Status {
     }
 
     pub fn update(&self, change: impl FnOnce(&mut Snapshot)) {
-        let mut current = self.current.lock().unwrap();
-        change(&mut current);
-        // Emitted under the lock so the windows receive changes in order.
-        let _ = self.app.emit("status", current.clone());
+        {
+            let mut current = self.current.lock().unwrap();
+            change(&mut current);
+            // Emitted under the lock so the windows receive changes in order.
+            let _ = self.app.emit("status", current.clone());
+        }
+        self.app.state::<Hud>().refresh();
     }
 }

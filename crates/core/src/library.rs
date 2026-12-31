@@ -39,6 +39,8 @@ pub struct Library {
     pub remove_fillers: bool,
     /// Learn from corrections made after pasting.
     pub learn_words: bool,
+    /// Keep the floating bar on screen while not dictating.
+    pub show_bar: bool,
     pub pending: Vec<Pending>,
 }
 
@@ -49,6 +51,7 @@ impl Default for Library {
             dictionary: vec![],
             remove_fillers: true,
             learn_words: true,
+            show_bar: true,
             pending: vec![],
         }
     }

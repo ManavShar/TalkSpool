@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 
-// These mirror the Rust types in status.rs, library.rs, text.rs, meeting.rs and meetings.rs.
+// These mirror the Rust types in status.rs, library.rs, text.rs, meeting.rs, meetings.rs and hud.rs.
 export type Status = { error: string | null } & (
   | { phase: "downloading"; percent: number }
   | { phase: "needs_model" | "loading" | "failed" | "ready" | "recording" | "transcribing" }
@@ -16,7 +16,11 @@ export type Entry = {
   audio_ms: number;
   transcribe_ms: number;
 };
-export type Library = { history: Entry[]; dictionary: Term[]; remove_fillers: boolean; learn_words: boolean };
+export type Library = { history: Entry[]; dictionary: Term[]; remove_fillers: boolean; learn_words: boolean; show_bar: boolean };
+export type HudView =
+  | { view: "hidden" | "idle" | "transcribing" }
+  | { view: "recording"; hands_free: boolean }
+  | { view: "notice"; message: string };
 export type MeetingsOverview = {
   recording: number | null;
   finishing: number | null;

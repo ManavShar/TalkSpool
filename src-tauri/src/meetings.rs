@@ -167,7 +167,7 @@ impl Meetings {
     pub fn start(&self) -> Result<()> {
         if !matches!(
             self.app.state::<Status>().snapshot().phase,
-            Phase::Ready | Phase::Recording | Phase::Transcribing
+            Phase::Ready | Phase::Recording { .. } | Phase::Transcribing
         ) {
             bail!("The speech model isn't ready yet");
         }

@@ -160,6 +160,17 @@ function Settings({ library, run }: { library: Library; run: Run }) {
       <label className="check">
         <input
           type="checkbox"
+          checked={library.show_bar}
+          onChange={(e) => run("set_show_bar", { on: e.target.checked })}
+        />
+        <span>
+          Keep the floating button on screen
+          <small>Click it to dictate hands-free in any app. It hides during full-screen videos, games and presentations.</small>
+        </span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
           checked={library.remove_fillers}
           onChange={(e) => run("set_remove_fillers", { on: e.target.checked })}
         />

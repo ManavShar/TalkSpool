@@ -5,6 +5,8 @@ wherever your cursor is. Speech is transcribed on your PC; audio never leaves it
 
 - **Dictation:** keeps a history and removes "um" and "uh". The Record button in the window adds to
   the history without pasting.
+- **Floating button:** sits at the bottom of the screen. Click it to dictate hands-free, and click
+  again to paste. You can turn it off in Settings.
 - **Learns your words:** when you fix a misheard name or term right after dictating, it goes into
   your dictionary and is spelled right from then on.
 - **Meetings:** transcribes your microphone and the sound of the call, in any app, without a bot
@@ -36,7 +38,7 @@ You need [Node.js](https://nodejs.org), [Rust](https://rustup.rs) and the
     npm run tauri build    # make an installer in target/release/bundle/nsis
 
 GitHub Actions builds and checks the installer on every push. Publishing a release
-with a new tag such as `v0.3.0` attaches the installer to it a few minutes later; set the same version
+with a new tag such as `v0.4.0` attaches the installer to it a few minutes later; set the same version
 in `src-tauri/tauri.conf.json` first.
 
 ## How it fits together
@@ -45,11 +47,11 @@ in `src-tauri/tauri.conf.json` first.
     hold key       microphone       Parakeet       cleanup      Ctrl+V, restore clipboard
 
 - `crates/core`: portable logic (hotkey rules, engine, model download, cleanup). `cargo test` runs on any OS.
-- `src-tauri`: the Windows app. `dictation.rs` connects the steps, `hud.rs` is the recording pill,
+- `src-tauri`: the Windows app. `dictation.rs` connects the steps, `hud.rs` is the floating bar,
   `store.rs` saves the history and dictionary.
 - `src-tauri/src/meetings.rs` records meetings; `crates/core/src/meeting.rs` builds the transcript and
   `notes.rs` summarises it. `watch.rs` notices corrections; `learn.rs` decides which to remember.
-- `src`: the React interface. `Deck.tsx` is the recorder, `Hud.tsx` the pill.
+- `src`: the React interface. `Deck.tsx` is the recorder, `Hud.tsx` the floating bar.
 
 History, dictionary and the speech model live in `%LOCALAPPDATA%\app.talkspool.desktop`.
 

@@ -1,7 +1,8 @@
 //! Ties it together: hotkey or button -> recorder thread -> transcriber thread -> paste.
 
 use crate::{
-    hotkey, hud,
+    hotkey,
+    hud::Hud,
     meetings::{Meetings, Piece},
     paste,
     recorder::{Input, Recording},
@@ -39,12 +40,17 @@ enum Command {
     Hotkey(ChordEvent),
     /// The record button in the window.
     Button,
+    /// The floating bar.
+    Bar,
+    Cancel,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
     /// Paste into the focused app.
     Hotkey,
+    /// Also paste, but it runs until the next click.
+    Bar,
     /// The focused app is our own window, so only add to the history.
     Button,
 }
@@ -72,8 +78,20 @@ impl Dictation {
         let _ = self.jobs.lock().unwrap().send(Job::MeetingEnded);
     }
 
+    fn send(&self, command: Command) {
+        let _ = self.commands.lock().unwrap().send(command);
+    }
+
     pub fn press_button(&self) {
-        let _ = self.commands.lock().unwrap().send(Command::Button);
+        self.send(Command::Button);
+    }
+
+    pub fn press_bar(&self) {
+        self.send(Command::Bar);
+    }
+
+    pub fn cancel(&self) {
+        self.send(Command::Cancel);
     }
 }
 
@@ -178,21 +196,24 @@ impl Recorder {
             match command {
                 Ok(Command::Hotkey(ChordEvent::Start)) => {
                     paste::suppress_start_menu();
-                    if source.is_none() {
-                        self.start(Source::Hotkey);
+                    match source {
+                        None => self.start(Source::Hotkey),
+                        // The hotkey also ends a hands-free dictation.
+                        Some(Source::Bar) => self.stop(),
+                        Some(_) => {}
                     }
                 }
                 Ok(Command::Hotkey(ChordEvent::Stop)) if source == Some(Source::Hotkey) => {
                     self.stop()
                 }
                 Ok(Command::Hotkey(ChordEvent::Cancel)) if source == Some(Source::Hotkey) => {
-                    self.active = None;
-                    hud::hide(&self.app);
-                    self.app.state::<Status>().set_phase(Phase::Ready);
+                    self.cancel();
                 }
                 Ok(Command::Hotkey(_)) => {}
-                Ok(Command::Button) if source.is_some() => self.stop(),
+                Ok(Command::Cancel) => self.cancel(),
+                Ok(Command::Button | Command::Bar) if source.is_some() => self.stop(),
                 Ok(Command::Button) => self.start(Source::Button),
+                Ok(Command::Bar) => self.start(Source::Bar),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -208,13 +229,13 @@ impl Recorder {
     fn start(&mut self, source: Source) {
         let status = self.app.state::<Status>();
         let not_ready = match status.snapshot().phase {
-            Phase::Ready | Phase::Transcribing | Phase::Recording => None,
+            Phase::Ready | Phase::Transcribing | Phase::Recording { .. } => None,
             Phase::Loading => Some("Still loading. Try again in a moment"),
             Phase::Downloading { .. } => Some("Still downloading the speech model"),
             Phase::NeedsModel | Phase::Failed => Some("Open TalkSpool to finish setup"),
         };
         if let Some(message) = not_ready {
-            hud::notify(&self.app, message);
+            self.app.state::<Hud>().notify(message);
             return;
         }
         // Open the microphone before anything else, so the first word isn't lost.
@@ -226,17 +247,24 @@ impl Recorder {
                     since: Instant::now(),
                 });
                 status.update(|s| {
-                    s.phase = Phase::Recording;
+                    s.phase = Phase::Recording {
+                        hands_free: source != Source::Hotkey,
+                    };
                     s.error = None;
                 });
-                if source == Source::Hotkey {
-                    hud::show(&self.app);
-                }
             }
             Err(error) => {
                 status.update(|s| s.error = Some(format!("{error:#}")));
-                hud::notify(&self.app, "Couldn't open the microphone");
+                self.app
+                    .state::<Hud>()
+                    .notify("Couldn't open the microphone");
             }
+        }
+    }
+
+    fn cancel(&mut self) {
+        if self.active.take().is_some() {
+            self.app.state::<Status>().set_phase(Phase::Ready);
         }
     }
 
@@ -274,7 +302,7 @@ fn transcribe_loop(app: &AppHandle, jobs: Receiver<Job>) {
         };
         let Some(engine) = &engine else { continue };
         let result = transcribe(app, engine.as_ref(), &clip, source);
-        // A new recording may have started in the meantime; leave its phase and pill alone.
+        // A new recording may have started in the meantime; leave its phase alone.
         let mut finished = false;
         status.update(|s| {
             if let Err(error) = &result {
@@ -285,11 +313,9 @@ fn transcribe_loop(app: &AppHandle, jobs: Receiver<Job>) {
                 finished = true;
             }
         });
-        if finished {
-            match result {
-                Ok(()) => hud::hide(app),
-                Err(_) => hud::notify(app, "That didn't work. Open TalkSpool for details"),
-            }
+        if finished && result.is_err() {
+            app.state::<Hud>()
+                .notify("That didn't work. Open TalkSpool for details");
         }
     }
 }
@@ -329,7 +355,7 @@ fn transcribe(
             transcribe_ms,
         })
     });
-    if source == Source::Hotkey {
+    if source != Source::Button {
         paste::paste(&to_paste)?;
         if store.read(|l| l.learn_words) {
             let app = app.clone();
@@ -348,7 +374,8 @@ fn learn(app: &AppHandle, edits: &[Edit], text: &str) {
         .state::<Store>()
         .update(|l| learned = l.learn(edits, text));
     if !learned.is_empty() {
-        hud::notify(app, &format!("Learned {}", learned.join(", ")));
+        app.state::<Hud>()
+            .notify(format!("Learned {}", learned.join(", ")));
     }
 }
 

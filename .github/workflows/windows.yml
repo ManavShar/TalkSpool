@@ -49,23 +49,23 @@ jobs:
           $notes = (Get-Content notes.txt -Raw) -split "summarised in"
           if ($notes.Count -ne 2 -or $notes[1] -notmatch "Thursday") { throw "The summary is missing the launch day" }
 
-      - name: Check installer
+      # Installs the app, then clicks the floating bar while Notepad is in use.
+      - name: Check installed app
         shell: pwsh
-        run: |
-          $setup = Get-Item target/release/bundle/nsis/*-setup.exe
-          Start-Process $setup /S -Wait
-          $app = Start-Process "$env:LOCALAPPDATA/TalkSpool/talkspool.exe" -PassThru
-          Start-Sleep 15
-          $app.Refresh()
-          if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
-          if ($app.MainWindowTitle -ne "TalkSpool") { throw "The window did not open" }
-          Stop-Process $app
+        run: ./.github/check-app.ps1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer
           path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots
+          path: "*.png"
+          if-no-files-found: ignore
 
   # Runs for a tag such as v0.2.0, whether pushed or made by publishing a release on GitHub.
   release:

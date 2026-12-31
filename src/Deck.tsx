@@ -76,7 +76,7 @@ export function Deck({ status, meeting, onMeeting }: { status: Status; meeting: 
       </button>
       {meeting && <button className="on-air" onClick={onMeeting}>Recording a meeting</button>}
       <p className="hint">
-        In any app, hold <kbd>Ctrl</kbd> <kbd>Win</kbd> and talk. Let go to paste.
+        In any app, hold <kbd>Ctrl</kbd> <kbd>Win</kbd> and talk. Let go to paste. Or click the floating button.
       </p>
     </aside>
   );
